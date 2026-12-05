@@ -63,12 +63,12 @@ Restart Claude Code. The next subagent opens the panel on the right.
       ⠧ general-purpose  haiku    a child agent, nested under
         0:36 · ETA 0:10 · 39k     the task that spawned it
   ▸ Patch rate limits · Bash: …   current task + live tool call
-  ○ Run the tests                 up next
+  ◦ Run the tests                 up next
 ── tasks ─────────────────────    the footer:
-✓ 26 done   ▸ 4 now   2 next ○    session task timeline,
+✓ 26 done   ▸ 4 now   2 next ◦    session task timeline,
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━    done · now · next
-▼ 2 more agents not shown         cards that didn't fit
-⚠ scan repo  quiet 2:30           needs a look (click it)
+▾ 2 more agents not shown         cards that didn't fit
+◬ scan repo  quiet 2:30           needs a look (click it)
 ✗ audit routes  failed · error    stays until /subagents clear
 ```
 
@@ -181,7 +181,7 @@ Set them in `/config`, or in `~/.claude/settings.json`:
 <summary><b>The panel didn't open by itself.</b></summary>
 <br>
 
-Your terminal is narrower than 144 columns. The status line shows `⚙ 2 subagents: 2 running · /subagents`; type `/subagents` and the panel opens at any width. After that, it opens by itself from 110 columns.
+Your terminal is narrower than 144 columns. The status line shows `⠿ 2 subagents: 2 running`; type `/subagents` and the panel opens at any width. After that, it opens by itself from 110 columns.
 </details>
 
 <details>

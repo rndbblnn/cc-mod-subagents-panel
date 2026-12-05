@@ -44,15 +44,22 @@ names this build's API types file (`claude-code.d.ts`, ~14k lines — grep it, n
   the tool). `reportVia` picks the wording. Status pings via `$.session.send` stay as a backstop,
   still unseen live. Finished runs draw open todos as `unclosed` (`todoMarks`), never as done.
 
+## Glyphs
+Every glyph the panel draws must take one terminal cell everywhere: East Asian Width `N`, not an
+emoji (no ⚙ ⚠ ✔ ▪, which some terminals draw two wide), and not ambiguous-width (○ ■ ▼ ← go two
+wide in CJK terminals). In use: `⠋…⠏` `◌` `✓` `✗` `▮` `▸` `◦` `▰▱` `▾` `◬` `‹` `⠿`. Exceptions kept
+on purpose, as Claude Code's own UI uses them: `·` `…` and box drawing (`─` `━` `└`).
+`model.test.ts` and `register.test.tsx` check what is drawn against that list (`SINGLE_CELL`).
+
 ## Check
-`claude plugin validate . && claude plugin test .` (47 tests). Live: `claude --plugin-dir .`,
+`claude plugin validate . && claude plugin test .` (51 tests). Live: `claude --plugin-dir .`,
 spawn a couple of agents, click a row, try m / e / s.
 
 ## Pane seating (learned live, 2026-11-01)
 An **unasked** `$.ui.open` (from `agent.spawn`, a timer, `session.start`) is only drawn on a
 terminal ≥144 columns (≥110 once the person has opened this pane id by hand); narrower, it
 waits undrawn and `isPlaced` is false. So: auto-open falls back to a one-time toast + a
-status line entry ("N subagents running · /subagents"). `/subagents` (asked) seats at any width.
+status line entry ("N subagents: N running", a segment on the person's status line via `ui.render` StatusLine, not `$.ui.status`, which draws as a yellow warning notice). `/subagents` (asked) seats at any width.
 - `openOnStart` (default on) opens the pane in `session.start` when `isInteractive`. A hot reload
   re-runs `session.start`, so a `startOpened` `$.state` atom (survives reloads, not sessions)
   makes it once per session — otherwise every edit would reopen a pane the person closed.
@@ -76,7 +83,7 @@ status line entry ("N subagents running · /subagents"). `/subagents` (asked) se
   the list renders recursively (`block()`), each child under that todo (`slotOf`), and
   fits whole root blocks (`blockHeight`) top first.
 - Footer (`timeline`, `attention`, `segments`, `labelGaps` in model.ts): task timeline across the
-  session (`archived` atom keeps done todos of pruned rows), "▼ N more agents not shown", and
+  session (`archived` atom keeps done todos of pruned rows), "▾ N more agents not shown", and
   alerts (failed; running with no tool call/report/model step for `pingSeconds`). Rendered only
   when it has something to say; fitting reserves its height first. Failed rows are never
   auto-pruned. A `turn.complete` test event needs `answer`, `durationMs`, `isAborted`, `turnId`.

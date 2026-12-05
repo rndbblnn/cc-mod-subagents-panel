@@ -65,7 +65,7 @@ export function pingFor(run: Run): string {
 const MARKS: [RegExp, TodoStatus][] = [
   [/^\[\s*[xX✓✔]\s*\]\s*|^[✓✔]\s*/, 'done'],
   [/^\[\s*[>~▸*-]\s*\]\s*|^[▸>]\s*/, 'in_progress'],
-  [/^\[\s*\]\s*|^[○]\s*/, 'pending'],
+  [/^\[\s*\]\s*|^[○◦]\s*/, 'pending'],
 ]
 
 /** Seconds from `180`, `180s`, `3m`, `2m30s`, `1h`; undefined if it reads as none of them. */
@@ -197,7 +197,7 @@ export function glyph(run: Run, now: number): string {
     case 'failed':
       return '✗'
     case 'stopped':
-      return '■'
+      return '▮'
   }
 }
 
@@ -399,6 +399,19 @@ export function shortModel(model: string): string {
   const m = model.replace(/^(?:us\.)?anthropic\./, '').replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/\[.*\]$/, '')
   const parts = m.match(/^([a-z]+)-(\d+)(?:-(\d+))?/)
   return parts ? `${parts[1]} ${parts[2]}${parts[3] ? `.${parts[3]}` : ''}` : m
+}
+
+/**
+ * The row's " (goal)" suffix: the spawn's description, cut with "…" to fit `room` cells.
+ * Empty when there is no description, it just repeats the type, or there's no room for a word.
+ */
+export function goalSuffix(type: string, description: string | undefined, room: number): string {
+  const goal = (description ?? '').replace(/\s+/g, ' ').trim()
+  if (!goal || goal.toLowerCase() === type.toLowerCase()) return ''
+  const full = ` (${goal})`
+  if ([...full].length <= room) return full
+  const keep = room - 4 // " (" + "…)"
+  return keep >= 3 ? ` (${[...goal].slice(0, keep).join('').trimEnd()}…)` : ''
 }
 
 /** Children by parent key (undefined = roots), each list sorted by `byElapsed`. Unknown parents count as roots. */

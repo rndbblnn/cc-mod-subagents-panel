@@ -41,6 +41,28 @@ test('a spawned agent is briefed, listed, and its todos open on click', async ($
   await ui.unmount()
 })
 
+test('a row shows the agent goal next to its name, cut to the pane width', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'subagents' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__subagents-panel__report' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('agent.spawn', () => ({ agentId: 'a1', model: 'claude-haiku-5-5' }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.agent.spawn({ prompt: 'x', description: 'deploy midas-backend MR !123', subagentType: 'mr-monitor-agent' } as never)
+
+  const wide = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 } } as never)
+  expect((await wide.find({ type: 'Button', key: 'row-a1' }))?.text).toContain('mr-monitor-agent (deploy midas-backend MR !123)')
+  await wide.unmount()
+
+  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 } } as never)
+  const row = (await narrow.find({ type: 'Button', key: 'row-a1' }))?.text ?? ''
+  expect(row).toContain('mr-monitor-agent (deploy')
+  expect(row).toContain('…)')
+  expect([...row.split('\n')[0]].length).toBeLessThanOrEqual(40)
+  await narrow.unmount()
+})
+
 test('the progress bar spans the pane body exactly, on one line', async ($, on) => {
   on('command.register', () => ({ value: { command: 'subagents' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__subagents-panel__report' } }))
@@ -105,7 +127,7 @@ test('the footer shows the task timeline and flags agents that need a look', asy
   await $.turn.complete({ agentId: 'a2', reason: 'error', answer: '', durationMs: 1, isAborted: false, turnId: 't1' } as never)
 
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ type: 'Text', text: /done/ }))?.text).toMatch(/✓ 1 done\s+▸ 1 now\s+1 next ○/)
+  expect((await ui.find({ type: 'Text', text: /done/ }))?.text).toMatch(/✓ 1 done\s+▸ 1 now\s+1 next ◦/)
   expect((await ui.find({ type: 'Text', text: /─ tasks ─/ }))).toBeTruthy()
   expect((await ui.find({ type: 'Button', key: 'alert-a2' }))?.text).toMatch(/audit\s+failed · error/)
   await ui.unmount()
@@ -230,7 +252,7 @@ test('openOnStart off: no pane at start', { options: { openOnStart: false } }, a
   expect(opens).toBe(0)
 })
 
-test('open shows the agent transcript in the main view, and ← main goes back', async ($, on) => {
+test('open shows the agent transcript in the main view, and ‹ main goes back', async ($, on) => {
   const views: unknown[] = []
   on('command.register', () => ({ value: { command: 'subagents' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__subagents-panel__report' } }))
@@ -280,4 +302,49 @@ test('a refused view says why in a toast', async ($, on) => {
   await ui.press({ key: 'view' })
   expect(toasts.some(t => t.includes('no agent holds the id'))).toBe(true)
   await ui.unmount()
+})
+
+// Every glyph the panel draws must take one terminal cell: East Asian Width N, not emoji,
+// not ambiguous-width (CLAUDE.md "Glyphs"). Same list as model.test.ts.
+const SINGLE_CELL = new Set([...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠿◌✓✗▮▸◦▰▱▾◬‹·…─━└'])
+
+test('everything the panel draws is single cell: list, footer, alerts, overflow, detail', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'subagents' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__subagents-panel__report' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  let n = 0
+  on('agent.spawn', () => ({ agentId: `a${++n}`, model: 'claude-haiku-5-5' }))
+  on('turn.complete', () => ({ text: '' }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (let i = 0; i < 8; i++) await $.agent.spawn({ prompt: 'x', description: `job ${i}`, subagentType: 'general-purpose' } as never)
+  await $.tool.call({
+    tool: 'mcp__subagents-panel__report',
+    agentId: 'a1',
+    todos: [
+      { text: 'one', status: 'done' },
+      { text: 'two', status: 'in_progress' },
+      { text: 'three', status: 'pending' },
+    ],
+    eta_seconds: 60,
+  } as never)
+  await $.turn.complete({ agentId: 'a2', reason: 'error', answer: '', durationMs: 1, isAborted: false, turnId: 't1' } as never)
+  await $.turn.complete({ agentId: 'a3', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: 't2' } as never)
+
+  const texts: string[] = []
+  const collect = async (ui: { findAll: (q: { type: string }) => Promise<{ text: string }[]> }) => {
+    for (const type of ['Text', 'Button']) texts.push(...(await ui.findAll({ type })).map(e => e.text))
+  }
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 16 } } } as never)
+  await collect(ui)
+  await ui.press({ key: 'row-a1' })
+  await collect(ui)
+  await ui.unmount()
+
+  const all = texts.join('\n')
+  expect(all).toMatch(/▾ \d+ more agent/)
+  expect(all).toContain('✗')
+  expect(all).toContain('‹ back')
+  expect([...all].filter(ch => ch.charCodeAt(0) > 127 && !SINGLE_CELL.has(ch))).toEqual([])
 })

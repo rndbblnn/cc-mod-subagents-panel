@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Run } from '../types'
-import { applyReport, bar, clock, describeCall, dueForPing, etaLeft, progress, prune, finishTurn, revive, reconcile, isLive, glyph, doing, compact, shortModel, kidsOf, slotOf, blockHeight, attention, timeline, segments, labelGaps, currentIndex, rowHeight, stats, tree, parsePlanLine, todoMarks, pingFor, nudgeDue, nudgeFor } from './model'
+import { applyReport, bar, clock, describeCall, dueForPing, etaLeft, progress, prune, finishTurn, revive, reconcile, isLive, glyph, doing, compact, shortModel, goalSuffix, kidsOf, slotOf, blockHeight, attention, timeline, segments, labelGaps, currentIndex, rowHeight, stats, tree, parsePlanLine, todoMarks, pingFor, nudgeDue, nudgeFor } from './model'
 
 const run = (over: Partial<Run> = {}): Run => ({
   id: 'a1',
@@ -201,6 +201,18 @@ describe('footer', () => {
   })
 })
 
+describe('goalSuffix', () => {
+  test('fits, truncates, or stays out of the way', async () => {
+    expect(goalSuffix('mr-monitor-agent', 'deploy midas-backend MR !123', 80)).toBe(' (deploy midas-backend MR !123)')
+    expect(goalSuffix('mr-monitor-agent', 'deploy midas-backend MR !123', 16)).toBe(' (deploy midas…)')
+    expect([...goalSuffix('x', 'deploy midas-backend MR !123', 16)].length).toBeLessThanOrEqual(16)
+    expect(goalSuffix('Explore', '  scan\n  repo ', 80)).toBe(' (scan repo)')
+    expect(goalSuffix('Explore', undefined, 80)).toBe('')
+    expect(goalSuffix('Explore', 'explore', 80)).toBe('')
+    expect(goalSuffix('Explore', 'scan the whole repo', 6)).toBe('')
+  })
+})
+
 describe('shortModel', () => {
   test('family and version, ids and aliases', async () => {
     expect(shortModel('claude-haiku-5-5')).toBe('haiku 5.5')
@@ -359,5 +371,21 @@ describe('stale-plan reminder', () => {
     expect(nudgeFor({ ...run, reportVia: 'line' })).toMatch(/^\[subagents-panel\] 4 steps since your last PLAN: line/)
     expect(nudgeFor({ ...run, reportVia: 'tool' })).toContain('call `mcp__subagents-panel__report`')
     expect(nudgeFor(run)).toContain('not reported your plan yet')
+  })
+})
+
+/** Single-cell glyphs the panel may draw (see CLAUDE.md "Glyphs").. */
+const SINGLE_CELL = new Set([...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠿◌✓✗▮▸◦▰▱▾◬‹·…─━└'])
+const offCell = (text: string) => [...text].filter(ch => ch.charCodeAt(0) > 127 && !SINGLE_CELL.has(ch))
+
+describe('glyphs', () => {
+  test('every status glyph, spinner frame and bar cell is single cell', () => {
+    const statuses = ['running', 'idle', 'done', 'failed', 'stopped'] as const
+    const drawn = statuses.flatMap(status => [
+      ...Array.from({ length: 10 }, (_, t) => glyph(run({ status }), t * 100)),
+      bar(run({ status }), 0, 12),
+      doing(run({ status })),
+    ])
+    expect(offCell(drawn.join(''))).toEqual([])
   })
 })

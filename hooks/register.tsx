@@ -31,6 +31,7 @@ import {
   stats,
   compact,
   shortModel,
+  goalSuffix,
   finishTurn,
   revive,
   kidsOf,
@@ -56,13 +57,25 @@ const KEEP = 100
 
 const keyOf = (r: Run) => r.agentId ?? r.id
 
-/** The status line entry while any agent is live: "⚙ 1 subagent running, 2 idle · /subagents". */
+/** The status line entry while any agent is live: "⠿ 3 subagents: 1 running, 2 idle". */
 function statusLine(list: Run[]): string | undefined {
   const running = list.filter(r => r.status === 'running').length
   const idle = list.filter(r => r.status === 'idle').length
   if (!running && !idle) return undefined
   const parts = [running ? `${running} running` : '', idle ? `${idle} idle` : ''].filter(Boolean).join(', ')
-  return `⚙ ${running + idle} subagent${running + idle > 1 ? 's' : ''}: ${parts} · /subagents`
+  return `${SGR(33, '⠿')} ${running + idle} subagent${running + idle > 1 ? 's' : ''}: ${parts}`
+}
+
+const SGR = (n: number, s: string) => `\x1b[${n}m${s}\x1b[0m`
+const visible = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/\x1b\]8;[^\x07\x1b]*(\x07|\x1b\\)/g, '').length
+/** Adds `seg` to the status line's text: on the first row with room for it, else on a row of its own. */
+function withSegment(text: string | null, seg: string, columns: number): string {
+  if (!text) return seg
+  const lines = text.split('\n')
+  const at = lines.findIndex(l => visible(l) + 3 + visible(seg) <= columns - 2)
+  if (at < 0) return `${text}\n${seg}`
+  lines[at] = `${lines[at]} ${SGR(2, '│')} ${seg}`
+  return lines.join('\n')
 }
 
 /** The bar: yellow while it runs, green once done, red if it failed; stopped draws dim. */
@@ -210,6 +223,7 @@ export const register: Register = (on, options) => {
       // Listed up front, not behind ToolSearch: agents do not go looking for it.
       isDeferred: false,
     })
+    $.ui.status(undefined)
     await $.command.register({
       name: 'subagents',
       description: 'Show or hide the Subagents panel (`/subagents open` brings it forward, `/subagents clear` drops finished rows)',
@@ -234,7 +248,6 @@ export const register: Register = (on, options) => {
           }
           await update($, now, () => at)
         }
-        $.ui.status(statusLine(list))
         // Idle agents keep the clock going: their elapsed time grows and the engine may end them.
         if (!list.some(isLive)) return
         await update($, now, () => at)
@@ -373,6 +386,12 @@ export const register: Register = (on, options) => {
     return done
   })
 
+  // Drawn inside the person's own status line, not as a pinned notice (those draw as warnings).
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    const seg = statusLine(await read($, runs))
+    return next(seg ? { ...e, props: { ...e.props, text: withSegment(e.props.text, seg, e.props.columns) } } : e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
@@ -383,12 +402,10 @@ export const register: Register = (on, options) => {
     const sel = await read($, selected)
     // The pane's own body, inside its frame, not the terminal (`viewport` is the whole screen).
     const width = Math.max(12, e.props.bodyColumns ?? 56)
-    // Measured live in 2.1.316: with nothing running (so no status line from this mod) a docked
-    // pane shows one row more than `bodyRows`; with the status line up it shows exactly `bodyRows`.
-    // Padding to the real height keeps the footer on the bottom edge without clipping its last row.
+    // Measured live in 2.1.316: with no pinned status notice (this mod sets none) a docked pane shows
+    // one row more than `bodyRows`. Padding to the real height keeps the footer on the bottom edge.
     // (`height="100%"` with a spacer does not work: the body has no fixed height.)
-    const statusShown = statusLine(list) !== undefined
-    const room = Math.max(4, (e.props.scroll?.bodyRows ?? 24) + (e.props.placement === 'dock' && !statusShown ? 1 : 0))
+    const room = Math.max(4, (e.props.scroll?.bodyRows ?? 24) + (e.props.placement === 'dock' ? 1 : 0))
 
     const pick = sel ? list.find(r => keyOf(r) === sel) : undefined
     const viewing = e.props.view?.agentId
@@ -403,7 +420,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           <Box>
-            <Button key="back" label="← back" hotkey="b" plain onPress={back} />
+            <Button key="back" label="‹ back" hotkey="b" plain onPress={back} />
           </Box>
           <Text bold>
             {glyph(pick, at)} {pick.type} <Text dimColor> {shortModel(pick.model)}</Text>
@@ -428,14 +445,14 @@ export const register: Register = (on, options) => {
               dimColor={m === 'done' || m === 'unclosed'}
               strikethrough={m === 'done'}
             >
-              {String(i + 1).padStart(2)}. {m === 'done' ? '✓' : m === 'current' ? '▸' : m === 'unclosed' ? '·' : '○'} {pick.todos[i].text}
+              {String(i + 1).padStart(2)}. {m === 'done' ? '✓' : m === 'current' ? '▸' : m === 'unclosed' ? '·' : '◦'} {pick.todos[i].text}
             </Text>
           ))}
           <Text> </Text>
           {pick.agentId && !isComposing && (
             <Box gap={2}>
               {viewing === pick.agentId ? (
-                <Button key="view" label="← main" hotkey="o" plain onPress={() => void viewRun($, undefined, 'the main conversation')} />
+                <Button key="view" label="‹ main" hotkey="o" plain onPress={() => void viewRun($, undefined, 'the main conversation')} />
               ) : (
                 <Button key="view" label="open" hotkey="o" plain onPress={() => void viewRun($, pick.agentId, pick.type)} />
               )}
@@ -507,12 +524,16 @@ export const register: Register = (on, options) => {
       const mine = (kids.get(keyOf(run)) ?? []).filter(k => !seen.has(keyOf(k)))
       const under = (slot: number) => mine.filter(k => slotOf(run, k) === slot).map(k => block(k, depth + 2, seen))
       const marks = todoMarks(run)
+      const model = shortModel(run.model)
+      // Header cells left for the goal: indent, glyph + space, type, two-space gap, model.
+      const room = width - indent.length - 2 - run.type.length - 2 - model.length
       return (
         <Box flexDirection="column">
           <Button key={`row-${keyOf(run)}`} plain onPress={() => void update($, selected, () => keyOf(run))}>
             {indent}
             <Text color={statusColor(run)}>{glyph(run, at)}</Text> <Text bold>{run.type}</Text>
-            <Text dimColor>  {shortModel(run.model)}</Text>
+            <Text dimColor>{goalSuffix(run.type, run.description, room)}</Text>
+            <Text dimColor>  {model}</Text>
             {run.agentId && run.agentId === viewing ? <Text color="cyan"> · open</Text> : null}
           </Button>
           <Text wrap="truncate">
@@ -545,7 +566,7 @@ export const register: Register = (on, options) => {
                   </Text>
                 ) : (
                   <Text dimColor wrap="truncate-end">
-                    {indent}  ○ {t.text}
+                    {indent}  ◦ {t.text}
                   </Text>
                 )}
                 {under(i)}
@@ -565,7 +586,7 @@ export const register: Register = (on, options) => {
     const gaps = labelGaps(
       `✓ ${line.done} done`.length,
       line.current ? `▸ ${line.current} now`.length : 0,
-      `${line.upcoming} next ○`.length,
+      `${line.upcoming} next ◦`.length,
       dc,
       width,
     )
@@ -595,7 +616,7 @@ export const register: Register = (on, options) => {
             )}
             {' '.repeat(gaps ? gaps[1] : 2)}
             <Text bold>{line.upcoming}</Text>
-            <Text dimColor> next ○</Text>
+            <Text dimColor> next ◦</Text>
           </Text>
         ) : (
           ''
@@ -611,7 +632,7 @@ export const register: Register = (on, options) => {
         )}
         {hasMore ? (
           <Text dimColor wrap="truncate">
-            ▼ {hidden} more agent{hidden === 1 ? '' : 's'} not shown
+            ▾ {hidden} more agent{hidden === 1 ? '' : 's'} not shown
           </Text>
         ) : (
           ''
@@ -619,7 +640,7 @@ export const register: Register = (on, options) => {
         {alerts.slice(0, MAX_ALERTS).map(a => (
           <Button key={`alert-${a.key}`} plain onPress={() => void update($, selected, () => a.key)}>
             <Text wrap="truncate-end">
-              <Text color={a.kind === 'failed' ? 'red' : 'yellow'}>{a.kind === 'failed' ? '✗ ' : '⚠ '}</Text>
+              <Text color={a.kind === 'failed' ? 'red' : 'yellow'}>{a.kind === 'failed' ? '✗ ' : '◬ '}</Text>
               <Text color="text">{a.name}</Text>
               <Text color={a.kind === 'failed' ? 'red' : 'yellow'} dimColor>{`  ${a.detail}`}</Text>
             </Text>
